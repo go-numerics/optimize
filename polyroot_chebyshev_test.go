@@ -206,6 +206,22 @@ func TestNewtonRatioDerivativeOverflows(t *testing.T) {
 	}
 }
 
+// TestNewtonRatioValueOverflows: at |z|^400 = 1.9e308 the value overflows but
+// p' = 400 z^399 = 1.3e308 does not: the forward result is refused for its
+// value alone.
+func TestNewtonRatioValueOverflows(t *testing.T) {
+	const n = 400
+	coef := make([]complex128, n+1)
+	coef[0] = -1
+	coef[n] = 1
+	// 1.9e308 itself is not a float64: take the 400th root of its logarithm.
+	z := complex(math.Exp((math.Log(1.9)+308*math.Ln10)/n), 0)
+	ratio, _ := newtonRatio(coef, z)
+	if want := z / n; cmplx.IsNaN(ratio) || cmplx.Abs(ratio-want) > 1e-12*cmplx.Abs(want) {
+		t.Errorf("ratio %v, want %v", ratio, want)
+	}
+}
+
 func BenchmarkPolyrootChebyshev40(b *testing.B) {
 	coef, _ := chebyshevCoef(40)
 	b.ReportAllocs()
