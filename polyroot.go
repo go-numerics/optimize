@@ -56,10 +56,7 @@ func Polyroot(coef []complex128) ([]complex128, error) {
 	for range nz {
 		roots = append(roots, 0)
 	}
-	if deg == 0 {
-		return roots, nil
-	}
-	z, err := aberth(c)
+	z, err := aberth(c) // no roots for a constant: deg == 0 gives an empty z
 	roots = append(roots, z...)
 	sort.SliceStable(roots, func(i, j int) bool {
 		ai, aj := cmplx.Abs(roots[i]), cmplx.Abs(roots[j])

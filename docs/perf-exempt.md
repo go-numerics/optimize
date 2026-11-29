@@ -51,6 +51,10 @@ solver are covered by `qp_bench_test.go` (`-benchmem`).
 - `QPSolver.UpdateMatrixValues`: as `QPSolver.UpdateQ`.
 - `QPSolver.WarmStart`: as `QPSolver.UpdateQ`.
 
+## Polynomial roots (the reference is R / NumPy, measured later)
+
+- `Polyroot`: R `polyroot` is not installed on the machine that wrote it and `numpy.roots` (a companion-matrix eigenproblem) is outside the scipy.optimize row set: a debt, to time against both single core.
+
 ## Random sources (a port of NumPy's generators, not a scipy.optimize function)
 
 The reference of these is `numpy.random.Generator` / `RandomState`, outside the
