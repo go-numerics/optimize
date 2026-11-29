@@ -54,6 +54,14 @@ by the cooling, not by a tolerance, and the MGH 1e-7 bound of the other three
 does not apply. The exact walk is held by a scripted stream
 (`TestSANNScriptedWalk`).
 
+SANN and R: R's run depends on its own stream (Mersenne-Twister seeded by
+`set.seed`, inversion normals), which this module does not reimplement, so
+iterates differ from R's `SANN` vectors (go-embedded-r/optim-vectors,
+`sann.json`) for the same seed. The schedule and acceptance rule are
+Belisle's and the draw order is the one stated above (not checked against R's);
+a caller that has R's stream (go-embedded-r) plugs it
+in through `SANNOptions.Rand` and compares against the vectors there.
+
 ## R iterates
 
 Compared with the black-box R 4.6.2 runs of go-embedded-r/optim-vectors v0.1.0
