@@ -1,0 +1,4 @@
+Test vectors from https://github.com/go-embedded-r/optim-vectors, tag v0.1.0
+(5c80f96), BSD-3-Clause (LICENSE in this directory). They are outputs of R 4.6.2
+run as a black box; R's sources were not consulted. Only the files this module
+tests against are copied. Problems: MGH 1981 standard starts, f = sum r_i^2.

@@ -55,6 +55,12 @@ solver are covered by `qp_bench_test.go` (`-benchmem`).
 
 - `Polyroot`: R `polyroot` is not installed on the machine that wrote it and `numpy.roots` (a companion-matrix eigenproblem) is outside the scipy.optimize row set: a debt, to time against both single core.
 
+## Nash's compact methods (the reference is SciPy Nelder-Mead / BFGS / CG, timing deferred)
+
+- `BFGSNash`: as `NelderMeadNash`.
+- `CGNash`: as `NelderMeadNash`.
+- `NelderMeadNash`: the SciPy counterparts exist (`minimize` Nelder-Mead, BFGS, CG) but the machine's 1-minute load was 15 (> 8) when this was written, so no timing is claimed; the methods differ from SciPy's in algorithm (different line search, no Wolfe conditions), so the comparison is time to a stated f-bound. A debt: measure interleaved, single core, at load below 8.
+
 ## Random sources (a port of NumPy's generators, not a scipy.optimize function)
 
 The reference of these is `numpy.random.Generator` / `RandomState`, outside the
