@@ -226,7 +226,7 @@ func newtonRatio(c []complex128, z complex128) (ratio complex128, settled bool) 
 	// (an Inf or NaN survives to the end of the recurrence) the reversed
 	// polynomial is evaluated at 1/z, which costs one rounding of 1/z and is
 	// only used there.
-	if p, dp, a := compHorner(c, z, cmplx.Abs(z)); finiteC(p) && finiteC(dp) && !math.IsInf(a, 0) {
+	if p, dp, a := compHorner(c, z, cmplx.Abs(z)); finiteC(p) && finiteC(dp) {
 		if p == 0 {
 			return 0, true
 		}

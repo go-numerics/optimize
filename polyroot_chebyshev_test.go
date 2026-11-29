@@ -191,6 +191,21 @@ func TestNewtonRatioFarOutside(t *testing.T) {
 	}
 }
 
+// TestNewtonRatioDerivativeOverflows: at |z|^400 = 1e307 the value of
+// z^400 - 1 is finite but p' = 400 z^399 overflows (7e308 > MaxFloat64): the
+// forward result is refused for its derivative alone.
+func TestNewtonRatioDerivativeOverflows(t *testing.T) {
+	const n = 400
+	coef := make([]complex128, n+1)
+	coef[0] = -1
+	coef[n] = 1
+	z := complex(math.Pow(10, 307.0/n), 0)
+	ratio, _ := newtonRatio(coef, z)
+	if want := z / n; cmplx.IsNaN(ratio) || cmplx.Abs(ratio-want) > 1e-12*cmplx.Abs(want) {
+		t.Errorf("ratio %v, want %v", ratio, want)
+	}
+}
+
 func BenchmarkPolyrootChebyshev40(b *testing.B) {
 	coef, _ := chebyshevCoef(40)
 	b.ReportAllocs()
