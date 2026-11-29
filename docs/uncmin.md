@@ -14,8 +14,8 @@ The controls carry `nlm`'s names and defaults (`TypSize`, `FScale`, `NDigit` 12,
 ## What was opened
 
 - Byrd, Lu, Nocedal & Zhu, *A limited memory algorithm for bound constrained
-  optimization* (Northwestern TR NAM-08, 1994), pp. 1–5: opened, used for NLMinB
-  (docs/nlminb.md), not for Uncmin.
+  optimization* (Northwestern TR NAM-08, 1994), pp. 1–5: opened for NLMinB
+  (docs/nlminb.md), not used by Uncmin.
 - Wikipedia, *Powell's dog leg method*: opened; the dogleg step (Newton step
   inside the radius, else the Cauchy point truncated to the boundary, else the
   segment between them) and the Cauchy step length.
