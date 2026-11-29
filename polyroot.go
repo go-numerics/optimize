@@ -142,6 +142,16 @@ func PolyrootContext(ctx context.Context, coef []complex128, opts *PolyrootOptio
 // aberth solves a polynomial with c[0] != 0 and c[deg] != 0, deg >= 1. It
 // returns ctx.Err() as soon as ctx is done (see ctxPollRoots).
 func aberth(ctx context.Context, c []complex128) ([]complex128, error) {
+	return aberthSweeps(ctx, c, maxSweeps)
+}
+
+// maxSweeps bounds the Ehrlich–Aberth sweeps before ErrNoConvergence.
+const maxSweeps = 500
+
+// aberthSweeps is aberth with the sweep limit as a parameter (so that the
+// ErrNoConvergence path can be tested without a polynomial that defeats the
+// iteration).
+func aberthSweeps(ctx context.Context, c []complex128, sweeps int) ([]complex128, error) {
 	deg := len(c) - 1
 	if deg == 1 {
 		return []complex128{-c[0] / c[1]}, nil
@@ -165,7 +175,7 @@ func aberth(ctx context.Context, c []complex128) ([]complex128, error) {
 		z[i] = cmplx.Rect(r, 2*math.Pi*float64(i)/float64(deg)+0.4)
 	}
 	done := make([]bool, deg)
-	for sweep := 0; sweep < 500; sweep++ {
+	for sweep := 0; sweep < sweeps; sweep++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

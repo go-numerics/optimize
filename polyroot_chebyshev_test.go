@@ -1,6 +1,7 @@
 package optimize
 
 import (
+	"errors"
 	"math"
 	"math/big"
 	"math/cmplx"
@@ -230,6 +231,44 @@ func TestNewtonRatioForwardIsExactAtAnIntegerRoot(t *testing.T) {
 	if ratio != 0 || !settled {
 		t.Errorf("ratio %v settled %v, want 0 true", ratio, settled)
 	}
+}
+
+// TestNewtonRatioReversedExactZero: z^400 - 8 z^399 at its root z = 8 overflows
+// forward (8^400 = 2^1200); the reversed polynomial at the exact 1/8 sums to
+// exactly 0, a finished root.
+func TestNewtonRatioReversedExactZero(t *testing.T) {
+	const n = 400
+	coef := make([]complex128, n+1)
+	coef[n-1] = -8
+	coef[n] = 1
+	ratio, settled := newtonRatio(coef, 8)
+	if ratio != 0 || !settled {
+		t.Errorf("ratio %v settled %v, want 0 true", ratio, settled)
+	}
+}
+
+// TestAberthNoConvergence: one sweep is not enough, and the best iterate comes
+// back with ErrNoConvergence.
+func TestAberthNoConvergence(t *testing.T) {
+	z, err := aberthSweeps(t.Context(), []complex128{-1, 0, 0, 1}, 1)
+	if !errors.Is(err, ErrNoConvergence) || len(z) != 3 {
+		t.Errorf("got %d iterates, err %v", len(z), err)
+	}
+}
+
+// TestAberthCoincidentDerivative: z² - 2 z0 z + 1 has p'(z0) = 0 at the first
+// starting point z0 = e^{0.4i} of the circle |z| = 1, so the first Newton
+// ratio is infinite; the iterate is nudged and the roots z0 ± sqrt(z0² - 1)
+// are still found.
+func TestAberthCoincidentDerivative(t *testing.T) {
+	z0 := cmplx.Rect(1, 0.4)
+	coef := []complex128{1, -2 * z0, 1}
+	got, err := Polyroot(coef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := cmplx.Sqrt(z0*z0 - 1)
+	matchRoots(t, got, []complex128{z0 + d, z0 - d}, 1e-12)
 }
 
 func BenchmarkPolyrootChebyshev40(b *testing.B) {
