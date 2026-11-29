@@ -225,8 +225,8 @@ func newtonRatio(c []complex128, z complex128) (ratio complex128, settled bool) 
 	// The forward Horner sum needs |z|^n to stay finite: past that the
 	// reversed polynomial is evaluated at 1/z, which costs one rounding of
 	// 1/z and is only used there.
-	if az := cmplx.Abs(z); az <= 1 || float64(n)*math.Log2(az) < 900 {
-		p, dp, a := compHorner(c, z, cmplx.Abs(z))
+	if az := cmplx.Abs(z); float64(n)*math.Log2(az) < 900 { // z == 0: -Inf, forward
+		p, dp, a := compHorner(c, z, az)
 		if p == 0 {
 			return 0, true
 		}
