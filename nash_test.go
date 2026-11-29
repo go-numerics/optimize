@@ -244,3 +244,90 @@ func TestNashBFGSStepSizeAndStall(t *testing.T) {
 		t.Errorf("%v %+v", err, r)
 	}
 }
+
+func TestNashInputGuardsAreHeldByTheCheck(t *testing.T) {
+	// A constant objective never fails on its own, so only the argument check
+	// can refuse these inputs.
+	one := func([]float64) float64 { return 1 }
+	g := func(x, g []float64) {}
+	for _, x0 := range [][]float64{{}, {math.NaN()}, {math.Inf(-1)}, {1, math.Inf(1)}} {
+		if _, err := NelderMeadNash(one, x0, nil); !errors.Is(err, ErrInput) {
+			t.Errorf("nm accepted %v", x0)
+		}
+		if _, err := BFGSNash(one, g, x0, nil); !errors.Is(err, ErrInput) {
+			t.Errorf("bfgs accepted %v", x0)
+		}
+		if _, err := CGNash(one, g, x0, nil); !errors.Is(err, ErrInput) {
+			t.Errorf("cg accepted %v", x0)
+		}
+	}
+	if _, err := BFGSNash(nil, g, []float64{1}, nil); !errors.Is(err, ErrInput) {
+		t.Error("bfgs nil f")
+	}
+	if _, err := CGNash(nil, g, []float64{1}, nil); !errors.Is(err, ErrInput) {
+		t.Error("cg nil f")
+	}
+}
+
+func TestNashZeroOptionsEqualDefaults(t *testing.T) {
+	// nil, the zero NashOptions and the documented defaults are one run.
+	p := mghProblems()[0]
+	def := &NashOptions{RelTol: math.Sqrt(epsmch)}
+	same := func(name string, a, b, c *Result) {
+		t.Helper()
+		if a.Nfev != b.Nfev || a.Nfev != c.Nfev || a.Fun != b.Fun || a.Fun != c.Fun {
+			t.Errorf("%s: nil %d/%g zero %d/%g explicit %d/%g", name, a.Nfev, a.Fun, b.Nfev, b.Fun, c.Nfev, c.Fun)
+		}
+	}
+	a, _ := NelderMeadNash(p.f, p.x0, nil)
+	b, _ := NelderMeadNash(p.f, p.x0, &NashOptions{})
+	d := *def
+	d.MaxIter = 500
+	d.Alpha, d.Beta, d.Gamma = 1, 0.5, 2
+	c, _ := NelderMeadNash(p.f, p.x0, &d)
+	same("nm", a, b, c)
+	a, _ = BFGSNash(p.f, p.grad, p.x0, nil)
+	b, _ = BFGSNash(p.f, p.grad, p.x0, &NashOptions{})
+	d = *def
+	d.MaxIter = 100
+	c, _ = BFGSNash(p.f, p.grad, p.x0, &d)
+	same("bfgs", a, b, c)
+	a, _ = CGNash(p.f, p.grad, p.x0, nil)
+	b, _ = CGNash(p.f, p.grad, p.x0, &NashOptions{})
+	d.Type = FletcherReeves
+	c, _ = CGNash(p.f, p.grad, p.x0, &d)
+	same("cg", a, b, c)
+	// An absent AbsTol never stops the run, even when f is negative.
+	neg := func(x []float64) float64 { return x[0]*x[0] - 5 }
+	r, _ := NelderMeadNash(neg, []float64{1}, &NashOptions{RelTol: 1e-12, MaxIter: 2000})
+	if math.Abs(r.Fun+5) > 1e-8 {
+		t.Errorf("negative f stopped early: %+v", r)
+	}
+}
+
+func TestNashNaNIsAWall(t *testing.T) {
+	// NaN, like +Inf, is a very large value away from x0: the run stays on
+	// the finite side and never reports a NaN.
+	f := func(x []float64) float64 {
+		if x[0] < -0.01 {
+			return math.NaN()
+		}
+		return (x[0] + 1) * (x[0] + 1)
+	}
+	r, err := NelderMeadNash(f, []float64{0}, &NashOptions{RelTol: 1e-12})
+	if err != nil || math.IsNaN(r.Fun) || r.X[0] < -0.01 || r.Fun > 1 || r.Fun > 1.0000001 {
+		t.Errorf("%v %+v", err, r)
+	}
+	// A NaN-valued point that sits among the vertices must not be kept as
+	// the best one.
+	f2 := func(x []float64) float64 {
+		if x[0] > 0.05 {
+			return math.NaN()
+		}
+		return x[0]
+	}
+	r, _ = NelderMeadNash(f2, []float64{0}, &NashOptions{MaxIter: 200})
+	if math.IsNaN(r.Fun) || math.IsNaN(r.X[0]) || r.X[0] > 0.05 {
+		t.Errorf("%+v", r)
+	}
+}
