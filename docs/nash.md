@@ -32,6 +32,29 @@ With the default `RelTol` (sqrt of machine epsilon) the guarantee is the
 method's own: it stops when f changes by less than `RelTol*(|f|+RelTol)`,
 which bounds the last step, not the distance to the optimum.
 
+## SANN
+
+`SANN` is simulated annealing with Metropolis acceptance (Belisle 1992,
+doi:10.2307/3214721). Candidate: `x + Scale*T*N(0,1)` per coordinate; accept
+when f does not increase, else with probability `exp(-(f(cand)-f(x))/T)`;
+temperature `T = Temp / log(((t-1) div TMax)*TMax + e)` at iteration t (t = 1
+is the first candidate), constant over blocks of `TMax` evaluations
+(`SANNTemperature`). Defaults: `MaxIter` 10000 evaluations, `TMax` 10, `Temp`
+10, `Scale` 1. It returns the best point visited, has no convergence test
+(Status 0, Nfev = MaxIter) and rejects a non-finite candidate.
+
+The random stream is injectable (`SANNOptions.Rand`, as is the candidate
+kernel); the default is a seeded PCG stream, so a run is reproducible per
+`Seed`. Draw order per iteration: the candidate's n normals, then one uniform
+only when the candidate is worse.
+
+Stated bound (`TestSANNSeededAndBound`): on the 2-D sphere from (1, 1) with
+`Temp` 1, `Scale` 0.1 and 20000 evaluations, seeds 1 to 5 all end with
+f <= 1e-2. SANN is a global, low-precision method: the final precision is set
+by the cooling, not by a tolerance, and the MGH 1e-7 bound of the other three
+does not apply. The exact walk is held by a scripted stream
+(`TestSANNScriptedWalk`).
+
 ## R iterates
 
 Status: **iterates differ from R** until a trace from R is compared. Counts
