@@ -465,19 +465,25 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 				break
 			}
 			gfn(b, g)
+			// g1 is the squared gradient norm and alone decides
+			// convergence; the beta numerator bn of Polak-Ribiere and
+			// Beale-Sorenson can be zero or negative far from the
+			// optimum, which must restart the search, not stop it.
 			g1 = 0
+			bn := 0.0
 			g2 := 0.0
 			for i := 0; i < n; i++ {
 				X[i] = b[i]
+				g1 += g[i] * g[i]
 				switch typ {
 				case FletcherReeves:
-					g1 += g[i] * g[i]
+					bn += g[i] * g[i]
 					g2 += c[i] * c[i]
 				case PolakRibiere:
-					g1 += g[i] * (g[i] - c[i])
+					bn += g[i] * (g[i] - c[i])
 					g2 += c[i] * c[i]
 				case BealeSorenson:
-					g1 += g[i] * (g[i] - c[i])
+					bn += g[i] * (g[i] - c[i])
 					g2 += t[i] * (g[i] - c[i])
 				}
 				c[i] = g[i]
@@ -485,7 +491,7 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 			if g1 > tol {
 				g3 := 1.0
 				if g2 > 0 {
-					g3 = g1 / g2
+					g3 = math.Max(bn/g2, 0)
 				}
 				gradproj := 0.0
 				for i := 0; i < n; i++ {

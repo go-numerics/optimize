@@ -9,12 +9,9 @@ import (
 // nashBoundFor is the stated accuracy: with RelTol 1e-12 and an analytic
 // gradient, |f - f*| <= bound*(1+|f*|) on the MGH set (Brown-Dennis f* is
 // tabulated to 7 digits only). Powell singular converges only linearly (its
-// Hessian is singular at the solution), so its bound is looser, and CG stops
-// at 7e-3 there.
+// Hessian is singular at the solution), so its bound is looser.
 func nashBoundFor(name string, method string) float64 {
 	switch {
-	case name == "powell-singular" && method == "cg":
-		return 1e-2
 	case name == "powell-singular":
 		return 1e-6
 	}

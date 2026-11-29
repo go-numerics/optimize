@@ -20,8 +20,11 @@ Freudenstein-Roth, Brown-Dennis m = 20):
 
 for all three methods (Brown-Dennis f* is tabulated to 7 digits). Powell
 singular, whose Hessian is singular at the solution, converges only linearly:
-the bound there is 1e-6 for Nelder-Mead and BFGS and 1e-2 for CG (CG stops at
-7e-3). On Freudenstein-Roth from the standard start a method may end at the
+the bound there is 1e-6 for all three (measured 4e-9, 2e-13, 1e-13). CG
+once stopped early at 7e-3 there because the Polak-Ribiere numerator
+g.(g-c), which is negative far from the optimum, doubled as the convergence
+test; convergence now tests the gradient norm alone and a negative beta is
+clamped to zero (a steepest-descent restart). On Freudenstein-Roth from the standard start a method may end at the
 local minimum 48.98 or the global 0; either counts. The achieved errors are
 logged by `TestNashMGH`.
 
