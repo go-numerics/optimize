@@ -25,8 +25,20 @@ var ErrNoConvergence = errors.New("optimize: no convergence")
 // term gives exact zero roots. The roots are returned by increasing modulus
 // (ties by argument), the order R's polyroot lists them in for well separated
 // moduli; this is a different algorithm from R's Jenkins–Traub, so equality
-// is within the stated bound, not bit for bit:
-// for a simple root z of condition number κ the error is a few ulp·κ·|z|.
+// is within the stated bound, not bit for bit.
+//
+// The polynomial and its derivative are evaluated by the compensated Horner
+// scheme (Graillat, Langlois & Louvet 2005: error-free transformations, FMA
+// products), accurate as if computed in twice the working precision. A plain
+// Horner evaluation has noise eps·Σ|c_k||z|^k, which for the Chebyshev
+// polynomial T40 near ±1 is as large as the spacing of the roots (two roots
+// collapsed onto one, 75 evaluation-noise units of error); the compensated
+// evaluation returns every root of T20, T30, T40 and T50 distinct and within
+// a few ulp (asserted in TestPolyrootChebyshev against 400-bit roots). For a
+// simple root z the error is bounded by the final rounding plus the
+// compensated noise (n·eps)²·Σ|c_k||z|^k / |p'(z)|. The evaluation costs
+// more than the plain one (ns/op not yet measured on a quiet machine); no
+// allocation is added.
 //
 // An all-zero or empty coefficient slice is an ErrInput; non-finite
 // coefficients too. A failure to converge in 500 sweeps (multiple or
@@ -130,6 +142,16 @@ func PolyrootContext(ctx context.Context, coef []complex128, opts *PolyrootOptio
 // aberth solves a polynomial with c[0] != 0 and c[deg] != 0, deg >= 1. It
 // returns ctx.Err() as soon as ctx is done (see ctxPollRoots).
 func aberth(ctx context.Context, c []complex128) ([]complex128, error) {
+	return aberthSweeps(ctx, c, maxSweeps)
+}
+
+// maxSweeps bounds the Ehrlich–Aberth sweeps before ErrNoConvergence.
+const maxSweeps = 500
+
+// aberthSweeps is aberth with the sweep limit as a parameter (so that the
+// ErrNoConvergence path can be tested without a polynomial that defeats the
+// iteration).
+func aberthSweeps(ctx context.Context, c []complex128, sweeps int) ([]complex128, error) {
 	deg := len(c) - 1
 	if deg == 1 {
 		return []complex128{-c[0] / c[1]}, nil
@@ -153,7 +175,7 @@ func aberth(ctx context.Context, c []complex128) ([]complex128, error) {
 		z[i] = cmplx.Rect(r, 2*math.Pi*float64(i)/float64(deg)+0.4)
 	}
 	done := make([]bool, deg)
-	for sweep := 0; sweep < 500; sweep++ {
+	for sweep := 0; sweep < sweeps; sweep++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -205,36 +227,113 @@ func aberth(ctx context.Context, c []complex128) ([]complex128, error) {
 // instead of exhausting the sweeps.
 func newtonRatio(c []complex128, z complex128) (ratio complex128, settled bool) {
 	n := len(c) - 1
+	// Compensated Horner (Graillat–Langlois–Louvet): the evaluation is as
+	// accurate as in twice the working precision, so its remaining noise is
+	// of the order (n·eps)²·Σ|c_k||z|^k, the γ_{2n}² term of their bound.
 	noise := 4 * float64(n) * epsmch
-	var p, dp complex128
-	if cmplx.Abs(z) <= 1 {
-		az := cmplx.Abs(z)
-		p = c[n]
-		a := cmplx.Abs(c[n])
-		for k := n - 1; k >= 0; k-- {
-			dp = dp*z + p
-			p = p*z + c[k]
-			a = a*az + cmplx.Abs(c[k])
-		}
+	noise *= noise
+	// The forward Horner sum needs |z|^n to stay finite: once it overflows
+	// (an Inf or NaN survives to the end of the recurrence) the reversed
+	// polynomial is evaluated at 1/z, which costs one rounding of 1/z and is
+	// only used there.
+	if p, dp, a := compHorner(c, z, cmplx.Abs(z)); finiteC(p) && finiteC(dp) {
 		if p == 0 {
 			return 0, true
 		}
 		return p / dp, cmplx.Abs(p) <= noise*a
 	}
 	t := 1 / z
-	at := cmplx.Abs(t)
 	// q(t) = Σ c[k] t^(n-k): Horner over increasing k.
-	q := c[0]
-	a := cmplx.Abs(c[0])
-	var dq complex128
-	for k := 1; k <= n; k++ {
-		dq = dq*t + q
-		q = q*t + c[k]
-		a = a*at + cmplx.Abs(c[k])
-	}
+	q, dq, a := compHornerRev(c, t, cmplx.Abs(t))
 	if q == 0 {
 		return 0, true
 	}
 	// p/p' = z / (n - t q'/q)
 	return z / (complex(float64(n), 0) - t*dq/q), cmplx.Abs(q) <= noise*a
+}
+
+func finiteC(z complex128) bool { return !cmplx.IsNaN(z) && !cmplx.IsInf(z) }
+
+// twoSum is Knuth's error-free sum: x = fl(a+b), a+b = x+y exactly.
+func twoSum(a, b float64) (x, y float64) {
+	x = a + b
+	z := x - a
+	y = (a - (x - z)) + (b - z)
+	return
+}
+
+// twoProd is the FMA error-free product: x = fl(a·b), a·b = x+y exactly.
+func twoProd(a, b float64) (x, y float64) {
+	// The explicit conversion forbids fusing a·b into the caller's next
+	// addition (spec, "Floating-point operators"): a fused x would no longer
+	// be fl(a·b) and y would not be its error.
+	x = float64(a * b)
+	y = math.FMA(a, b, -x)
+	return
+}
+
+// hornerStep returns the rounded s·z + c together with the rounding error of
+// the step (not exactly zero only when an operation rounded): the real part
+// of s·z + c is sr·x − si·y + cr, the imaginary part sr·y + si·x + ci, each a
+// sum of two products and a coefficient, so four error-free transformations
+// per component capture every rounding.
+func hornerStep(s, z, c complex128) (r, e complex128) {
+	sr, si, x, y := real(s), imag(s), real(z), imag(z)
+	p1, e1 := twoProd(sr, x)
+	p2, e2 := twoProd(si, y)
+	s1, e3 := twoSum(p1, -p2)
+	re, e4 := twoSum(s1, real(c))
+	p3, e5 := twoProd(sr, y)
+	p4, e6 := twoProd(si, x)
+	s2, e7 := twoSum(p3, p4)
+	im, e8 := twoSum(s2, imag(c))
+	return complex(re, im), complex((((e1 - e2) + e3) + e4), (((e5 + e6) + e7) + e8))
+}
+
+// compHorner evaluates p(z) = Σ c[k] z^k by the compensated Horner scheme
+// (Graillat, Langlois, Louvet 2005, Algorithm 7 with the corrective Horner
+// sum of section 4): the errors e_i of the steps s_i = s_{i+1}·z + c_i are
+// themselves summed as the polynomial Σ e_i z^i, and the result is
+// fl(s_0 + that sum). The derivative dp is compensated the same way (its
+// Horner recurrence is fed the compensated s_{k+1}): a plain p' carries noise
+// of the order eps·Σk|c_k||z|^k, which for T_50 near ±1 exceeds p' itself and
+// stalls the iteration. a = Σ|c_k||z|^k is the condition scale of the
+// evaluation, az = |z|.
+func compHorner(c []complex128, z complex128, az float64) (p, dp complex128, a float64) {
+	n := len(c) - 1
+	p = c[n]
+	a = cmplx.Abs(c[n])
+	var corr, dcorr complex128
+	for k := n - 1; k >= 0; k-- {
+		// d_k = d_{k+1}·z + s_{k+1}, where s_{k+1} is the compensated
+		// value p + corr: its low part enters the derivative's own
+		// correction, so p' is as accurate as p.
+		var de complex128
+		dp, de = hornerStep(dp, z, p)
+		dcorr = dcorr*z + de + corr
+		var e complex128
+		p, e = hornerStep(p, z, c[k])
+		corr = corr*z + e
+		a = a*az + cmplx.Abs(c[k])
+	}
+	return p + corr, dp + dcorr, a
+}
+
+// compHornerRev is compHorner on the coefficients taken in decreasing order
+// of power, i.e. Σ c[k] t^(n-k).
+func compHornerRev(c []complex128, t complex128, at float64) (q, dq complex128, a float64) {
+	n := len(c) - 1
+	q = c[0]
+	a = cmplx.Abs(c[0])
+	var corr, dcorr complex128
+	for k := 1; k <= n; k++ {
+		var de complex128
+		dq, de = hornerStep(dq, t, q)
+		dcorr = dcorr*t + de + corr
+		var e complex128
+		q, e = hornerStep(q, t, c[k])
+		corr = corr*t + e
+		a = a*at + cmplx.Abs(c[k])
+	}
+	return q + corr, dq + dcorr, a
 }
