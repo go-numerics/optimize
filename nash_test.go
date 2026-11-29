@@ -187,13 +187,16 @@ func TestNashNelderMeadShrinkToDegenerate(t *testing.T) {
 	// A deterministic noise function has no descent: reflection and
 	// contraction fail, the simplex shrinks, and for this seed the best vertex
 	// moves so that the size stops decreasing (Nash's failure code 10).
+	// The noise is an integer hash of the coordinates' bits, so it is the same
+	// on every architecture (a sin-based one differs with the libm and FMA).
 	f := func(x []float64) float64 {
-		s := 1.0
+		h := uint64(0x9e3779b97f4a7c15)
 		for _, v := range x {
-			s = math.Sin(s*12.9898+v*78.233) * 43758.5453
-			s -= math.Floor(s)
+			h ^= math.Float64bits(v)
+			h *= 0xff51afd7ed558ccd
+			h ^= h >> 33
 		}
-		return s
+		return float64(h>>11) / (1 << 53)
 	}
 	r, err := NelderMeadNash(f, []float64{0, 0.37, 0.74}, &NashOptions{MaxIter: 100000})
 	if err != nil || r.Status != 10 || r.Success {
