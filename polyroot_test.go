@@ -75,6 +75,42 @@ func TestPolyrootBasics(t *testing.T) {
 	matchRoots(t, r, []complex128{1i, -1i}, 1e-15)
 }
 
+func TestPolyrootExactSmallCases(t *testing.T) {
+	// Degree 1 is solved directly: exactly -c0/c1, not a Newton step.
+	r, _ := Polyroot([]complex128{1, 3})
+	if len(r) != 1 || r[0] != -1.0/3 {
+		t.Errorf("linear: %v", r)
+	}
+	r, _ = Polyroot([]complex128{0.1, 0.3})
+	c0, c1 := complex(0.1, 0), complex(0.3, 0)
+	if len(r) != 1 || r[0] != -c0/c1 {
+		t.Errorf("linear 2: %v", r)
+	}
+	// A nonzero constant: no roots; with zero constant terms stripped first
+	// only the exact zeros remain.
+	r, err := Polyroot([]complex128{0, 0, 5})
+	if err != nil || len(r) != 2 || r[0] != 0 || r[1] != 0 {
+		t.Errorf("0,0,5: %v %v", r, err)
+	}
+}
+
+func TestNewtonRatioAtAMultipleRoot(t *testing.T) {
+	// p(z0) = p'(z0) = 0: the ratio is 0 (a finished root), never NaN, on
+	// both the direct (|z| <= 1) and reversed (|z| > 1) evaluation.
+	for _, tc := range []struct {
+		c []complex128
+		z complex128
+	}{
+		{[]complex128{1, -2, 1}, 1},
+		{[]complex128{4, -4, 1}, 2},
+	} {
+		got, settled := newtonRatio(tc.c, tc.z)
+		if got != 0 || !settled {
+			t.Errorf("z=%v: ratio %v settled %v", tc.z, got, settled)
+		}
+	}
+}
+
 func TestPolyrootErrors(t *testing.T) {
 	for _, c := range [][]complex128{nil, {0, 0}, {1, complex(math.NaN(), 0)}, {complex(math.Inf(1), 0), 1}} {
 		if _, err := Polyroot(c); !errors.Is(err, ErrInput) {
