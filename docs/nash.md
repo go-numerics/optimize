@@ -20,12 +20,11 @@ Freudenstein-Roth, Brown-Dennis m = 20):
 
 for all three methods (Brown-Dennis f* is tabulated to 7 digits). Powell
 singular, whose Hessian is singular at the solution, converges only linearly:
-the bound there is 1e-6 for all three (measured 4e-9, 2e-13, 1e-13). CG
-once stopped early at 7e-3 there because the Polak-Ribiere numerator
-g.(g-c), which is negative far from the optimum, doubled as the convergence
-test; convergence now tests the gradient norm alone and a negative beta is
-clamped to zero (a steepest-descent restart). On Freudenstein-Roth from the standard start a method may end at the
-local minimum 48.98 or the global 0; either counts. The achieved errors are
+the bound there is 1e-6 for all three (measured 4e-9, 2e-13, 1e-13). The
+bound for CG holds with `NashOptions.Refined` (below) and `MaxIter` large
+enough; with R's default `MaxIter` of 100 CG stops at the iteration limit
+(status 1), as R does. On Freudenstein-Roth from the standard start a method
+may end at the local minimum 48.98 or the global 0; either counts. The achieved errors are
 logged by `TestNashMGH`.
 
 With the default `RelTol` (sqrt of machine epsilon) the guarantee is the
@@ -34,9 +33,31 @@ which bounds the last step, not the distance to the optimum.
 
 ## R iterates
 
-Status: **iterates differ from R** until a trace from R is compared. Counts
+Compared with the black-box R 4.6.2 runs of go-embedded-r/optim-vectors v0.1.0
+(`testdata/rvectors`, `rvectors_test.go`; R's sources were not read):
+
+- Nelder-Mead: evaluation count, code and value are R's on all 7 problems.
+- BFGS: gradient count and code are R's on all 14 runs; the evaluation count
+  too with an analytic gradient (within one in two runs); value to 1e-9.
+- CG (R defaults, `maxit` 100): the code (19 runs hit the limit) and the
+  gradient count are R's on all 21 runs, the function count on 16 and the
+  value on those 16. The other 5 (Polak-Ribiere on four problems,
+  Beale-Sorenson on Wood) drift after dozens of iterations, where the order of
+  the sums in the test problems decides the last bit.
+
+Two facts about R's CG were read off its traces and are reproduced by default:
+the accepted line-search step is always moved to half its length (the
+quadratic interpolation uses the accepted value as its base), and the
+convergence test is the beta numerator itself (so a Polak-Ribiere run can
+restart where a norm test would stop). The first makes R's CG slow; the
+second made an earlier version of this port stop at f = 7e-3 on Powell
+singular. `NashOptions.Refined` replaces both (true quadratic fit, norm test,
+negative beta clamped to a restart) and is what the 1e-7 bound above uses.
+
+Counts
 (`Nfev`, `Njev`) follow Nash's bookkeeping (BFGS and CG count gradient
-evaluations as `Njev`; finite-difference evaluations are added to `Nfev`).
+evaluations as `Njev`; finite-difference evaluations are added to `Nfev`, which
+R's reported function count excludes).
 Without a user gradient the central difference step is `NDEps` (default 1e-3,
 unscaled), as documented for R's `ndeps`.
 

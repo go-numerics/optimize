@@ -29,6 +29,7 @@ func TestNashMGH(t *testing.T) {
 		oc := *o
 		oc.MaxIter = 2000
 		oc.Type = PolakRibiere
+		oc.Refined = true
 		for _, m := range []string{"nm", "bfgs", "cg"} {
 			var r *Result
 			var err error
@@ -121,7 +122,7 @@ func TestNashLimitsAndAbsTol(t *testing.T) {
 	if !r.Success || r.Fun > 1 {
 		t.Errorf("bfgs abstol: %+v", r)
 	}
-	r, _ = CGNash(p.f, p.grad, p.x0, &NashOptions{AbsTol: 1, HasAbsTol: true})
+	r, _ = CGNash(p.f, p.grad, p.x0, &NashOptions{AbsTol: 1, HasAbsTol: true, MaxIter: 2000, Refined: true})
 	if r.Fun > 1 {
 		t.Errorf("cg abstol: %+v", r)
 	}

@@ -49,6 +49,13 @@ type NashOptions struct {
 	// NDEps is the central-difference step used when no gradient is given
 	// (default 1e-3, per coordinate, unscaled).
 	NDEps float64
+	// Refined makes CGNash depart from R's observed iterates where R is
+	// slow or stops early: the accepted step is fitted by the quadratic
+	// through f(0), the slope and f(step) (R's iterates move to half the
+	// accepted step), convergence tests the gradient norm alone, and a
+	// negative Polak-Ribiere or Beale-Sorenson beta restarts the search (R
+	// tests the beta numerator itself). The default reproduces R.
+	Refined bool
 }
 
 const (
@@ -433,6 +440,7 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 	if typ < FletcherReeves || typ > BealeSorenson {
 		return nil, ErrInput
 	}
+	refined := o != nil && o.Refined
 	gfn, extra := nashGrad(f, grad, o, n)
 	b := clone(x0)
 	g := make([]float64, n)
@@ -451,7 +459,7 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 	for done := false; !done; {
 		for i := range t {
 			t[i] = 0
-			c[i] = b[i]
+			c[i] = 0
 		}
 		cycle, oldstep, count := 0, 1.0, 0
 		g1 := 0.0
@@ -488,10 +496,16 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 				}
 				c[i] = g[i]
 			}
+			if !refined {
+				g1 = bn
+			}
 			if g1 > tol {
 				g3 := 1.0
 				if g2 > 0 {
-					g3 = math.Max(bn/g2, 0)
+					g3 = bn / g2
+					if refined {
+						g3 = math.Max(g3, 0)
+					}
 				}
 				gradproj := 0.0
 				for i := 0; i < n; i++ {
@@ -521,7 +535,14 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 					}
 				}
 				if count < n {
-					newstep := 2 * (fv - fmin - gradproj*steplength)
+					// R's iterates show the interpolation base already equal
+					// to the accepted value (the step is always halved);
+					// the textbook quadratic fit uses the previous minimum.
+					base := fv
+					if o != nil && refined {
+						base = fmin
+					}
+					newstep := 2 * (fv - base - gradproj*steplength)
 					if newstep > 0 {
 						newstep = -(gradproj * steplength * steplength / newstep)
 						for i := 0; i < n; i++ {
