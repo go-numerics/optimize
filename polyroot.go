@@ -1,6 +1,7 @@
 package optimize
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -31,7 +32,55 @@ var ErrNoConvergence = errors.New("optimize: no convergence")
 // coefficients too. A failure to converge in 500 sweeps (multiple or
 // clustered roots at the limit of the precision) returns the best iterate
 // together with ErrNoConvergence.
+//
+// Polyroot is PolyrootContext with context.Background() and nil options.
+//
+// Divergence from R, documented and kept: R's polyroot fails with "root
+// finding code failed" on some large random inputs (observed black-box on
+// runif(1500)); this implementation converges on them and returns the roots.
 func Polyroot(coef []complex128) ([]complex128, error) {
+	return PolyrootContext(context.Background(), coef, nil)
+}
+
+// ConjugateOrder selects how roots of equal modulus are listed.
+type ConjugateOrder int
+
+const (
+	// ArgumentOrder (the zero value) lists roots of equal modulus by
+	// increasing argument in (-π, π]: a conjugate pair comes negative
+	// imaginary part first.
+	ArgumentOrder ConjugateOrder = iota
+	// PositiveImagFirst lists roots of equal modulus by increasing |argument|
+	// and, for the two members of a conjugate pair, the one with positive
+	// imaginary part first, as R's polyroot lists them.
+	PositiveImagFirst
+)
+
+// PolyrootOptions configures PolyrootContext. A nil *PolyrootOptions is the
+// zero value.
+type PolyrootOptions struct {
+	// ConjugateOrder orders roots of equal modulus (relative tolerance 1e-12).
+	ConjugateOrder ConjugateOrder
+}
+
+// ctxPollRoots bounds the work between two polls of ctx inside a sweep: ctx
+// is polled at the start of every sweep and then every ctxPollRoots roots, so
+// cancellation is noticed within ctxPollRoots Newton steps of O(degree) each
+// plus the same number of O(degree) correction sums.
+const ctxPollRoots = 64
+
+// PolyrootContext is Polyroot with an order option and cancellation. ctx.Err()
+// is polled before the first sweep, at the start of every sweep and every 64
+// roots within a sweep; on cancellation it returns nil and ctx.Err() (the
+// error is ctx's own, so errors.Is(err, context.Canceled) holds).
+func PolyrootContext(ctx context.Context, coef []complex128, opts *PolyrootOptions) ([]complex128, error) {
+	var o PolyrootOptions
+	if opts != nil {
+		o = *opts
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	for _, c := range coef {
 		if cmplx.IsNaN(c) || cmplx.IsInf(c) {
 			return nil, fmt.Errorf("%w: non-finite coefficient", ErrInput)
@@ -56,20 +105,31 @@ func Polyroot(coef []complex128) ([]complex128, error) {
 	for range nz {
 		roots = append(roots, 0)
 	}
-	z, err := aberth(c) // no roots for a constant: deg == 0 gives an empty z
+	z, err := aberth(ctx, c) // no roots for a constant: deg == 0 gives an empty z
+	if err != nil && !errors.Is(err, ErrNoConvergence) {
+		return nil, err
+	}
 	roots = append(roots, z...)
 	sort.SliceStable(roots, func(i, j int) bool {
 		ai, aj := cmplx.Abs(roots[i]), cmplx.Abs(roots[j])
 		if math.Abs(ai-aj) > 1e-12*math.Max(ai, aj) {
 			return ai < aj
 		}
+		if o.ConjugateOrder == PositiveImagFirst {
+			pi, pj := math.Abs(cmplx.Phase(roots[i])), math.Abs(cmplx.Phase(roots[j]))
+			if math.Abs(pi-pj) > 1e-12 {
+				return pi < pj
+			}
+			return imag(roots[i]) > imag(roots[j])
+		}
 		return cmplx.Phase(roots[i]) < cmplx.Phase(roots[j])
 	})
 	return roots, err
 }
 
-// aberth solves a polynomial with c[0] != 0 and c[deg] != 0, deg >= 1.
-func aberth(c []complex128) ([]complex128, error) {
+// aberth solves a polynomial with c[0] != 0 and c[deg] != 0, deg >= 1. It
+// returns ctx.Err() as soon as ctx is done (see ctxPollRoots).
+func aberth(ctx context.Context, c []complex128) ([]complex128, error) {
 	deg := len(c) - 1
 	if deg == 1 {
 		return []complex128{-c[0] / c[1]}, nil
@@ -94,10 +154,18 @@ func aberth(c []complex128) ([]complex128, error) {
 	}
 	done := make([]bool, deg)
 	for sweep := 0; sweep < 500; sweep++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		all := true
 		for i := range z {
 			if done[i] {
 				continue
+			}
+			if i%ctxPollRoots == ctxPollRoots-1 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 			}
 			ratio, settled := newtonRatio(c, z[i]) // p/p'
 			var s complex128
