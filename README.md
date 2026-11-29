@@ -41,6 +41,7 @@ have `…Array()` accessors.
 | `Brentq`, `Brenth`, `Ridder`, `Bisect`, `Newton`, `RootScalar` | `brentq`, `brenth`, `ridder`, `bisect`, `newton` (Newton/secant/Halley), `root_scalar` | |
 | `BrentqExtend` | R `uniroot(extendInt=)`: `no`, `yes`, `downX`, `upX` | own doubling schedule: the root agrees, the iterates need not |
 | `NelderMeadNash`, `BFGSNash`, `CGNash` | R `optim` Nelder-Mead / BFGS / CG (Nash 1990, algorithms 19, 21, 22) | separate from the SciPy-style methods; stated bound and R-iterate status in [docs/nash.md](docs/nash.md) |
+| `SANN` | R `optim` SANN (Belisle 1992) | seeded or injectable stream, logarithmic cooling, best point returned; see [docs/nash.md](docs/nash.md) |
 | `Polyroot` | R `polyroot`, `numpy.roots` | Ehrlich-Aberth (not Jenkins-Traub): roots agree within the conditioning bound, not bit for bit |
 | `Root`, `Fsolve` | `root(method='hybr')`, `fsolve` | MINPACK hybrd/hybrj (Powell hybrid) |
 | `LeastSquares(…, TRF, …)` | `least_squares(method='trf')` | trust-region reflective, bounds, robust losses, `x_scale` |
