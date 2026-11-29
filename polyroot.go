@@ -222,11 +222,11 @@ func newtonRatio(c []complex128, z complex128) (ratio complex128, settled bool) 
 	// of the order (n·eps)²·Σ|c_k||z|^k, the γ_{2n}² term of their bound.
 	noise := 4 * float64(n) * epsmch
 	noise *= noise
-	// The forward Horner sum needs |z|^n to stay finite: past that the
-	// reversed polynomial is evaluated at 1/z, which costs one rounding of
-	// 1/z and is only used there.
-	if az := cmplx.Abs(z); float64(n)*math.Log2(az) < 900 { // z == 0: -Inf, forward
-		p, dp, a := compHorner(c, z, az)
+	// The forward Horner sum needs |z|^n to stay finite: once it overflows
+	// (an Inf or NaN survives to the end of the recurrence) the reversed
+	// polynomial is evaluated at 1/z, which costs one rounding of 1/z and is
+	// only used there.
+	if p, dp, a := compHorner(c, z, cmplx.Abs(z)); finiteC(p) && finiteC(dp) && !math.IsInf(a, 0) {
 		if p == 0 {
 			return 0, true
 		}
@@ -241,6 +241,8 @@ func newtonRatio(c []complex128, z complex128) (ratio complex128, settled bool) 
 	// p/p' = z / (n - t q'/q)
 	return z / (complex(float64(n), 0) - t*dq/q), cmplx.Abs(q) <= noise*a
 }
+
+func finiteC(z complex128) bool { return !cmplx.IsNaN(z) && !cmplx.IsInf(z) }
 
 // twoSum is Knuth's error-free sum: x = fl(a+b), a+b = x+y exactly.
 func twoSum(a, b float64) (x, y float64) {
