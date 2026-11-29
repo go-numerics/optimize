@@ -344,3 +344,70 @@ func TestNashNaNVertexIsReplaced(t *testing.T) {
 		t.Errorf("%v %+v", err, r)
 	}
 }
+
+// noPanic runs fn and turns a panic into an assertion, so that a guard
+// removed from the code is caught by a stated expectation, not by a crash.
+func noPanic(t *testing.T, name string, fn func()) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("%s panicked: %v", name, r)
+		}
+	}()
+	fn()
+}
+
+func TestNashRefusalsAreAssertions(t *testing.T) {
+	g := func(x, g []float64) {}
+	noPanic(t, "nm", func() {
+		if _, err := NelderMeadNash(nil, []float64{1}, nil); !errors.Is(err, ErrInput) {
+			t.Errorf("nm nil f: %v", err)
+		}
+	})
+	noPanic(t, "bfgs", func() {
+		if _, err := BFGSNash(nil, g, []float64{1}, nil); !errors.Is(err, ErrInput) {
+			t.Errorf("bfgs nil f: %v", err)
+		}
+	})
+	noPanic(t, "cg", func() {
+		if _, err := CGNash(nil, g, []float64{1}, nil); !errors.Is(err, ErrInput) {
+			t.Errorf("cg nil f: %v", err)
+		}
+	})
+	f := func(x []float64) float64 { return x[0] * x[0] }
+	noPanic(t, "empty x0", func() {
+		if _, err := NelderMeadNash(f, nil, &NashOptions{}); !errors.Is(err, ErrInput) {
+			t.Errorf("empty x0: %v", err)
+		}
+	})
+}
+
+func TestNashNilOptionsAreTheDefaults(t *testing.T) {
+	var o *NashOptions
+	if o.relTol() != math.Sqrt(epsmch) || !math.IsInf(o.absTol(), -1) || o.maxIter(7) != 7 {
+		t.Error("nil options are not the defaults")
+	}
+	z := &NashOptions{}
+	if z.relTol() != math.Sqrt(epsmch) || !math.IsInf(z.absTol(), -1) || z.maxIter(7) != 7 {
+		t.Error("zero options are not the defaults")
+	}
+	s := &NashOptions{RelTol: 1e-3, HasAbsTol: true, AbsTol: 0.5, MaxIter: 3}
+	if s.relTol() != 1e-3 || s.absTol() != 0.5 || s.maxIter(7) != 3 {
+		t.Error("set options are not honoured")
+	}
+}
+
+func TestNashAnalyticGradientIsCalled(t *testing.T) {
+	calls := 0
+	f := func(x []float64) float64 { return x[0]*x[0] + x[1]*x[1] }
+	g := func(x, g []float64) { calls++; g[0], g[1] = 2*x[0], 2*x[1] }
+	r, err := BFGSNash(f, g, []float64{1, 1}, nil)
+	if err != nil || calls == 0 || calls != r.Njev {
+		t.Errorf("bfgs: %d gradient calls, Njev %d, %v", calls, r.Njev, err)
+	}
+	calls = 0
+	r, err = CGNash(f, g, []float64{1, 1}, nil)
+	if err != nil || calls == 0 || calls != r.Njev {
+		t.Errorf("cg: %d gradient calls, Njev %d, %v", calls, r.Njev, err)
+	}
+}
