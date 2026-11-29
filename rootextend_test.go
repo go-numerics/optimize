@@ -67,6 +67,35 @@ func TestBrentqExtendNoAndErrors(t *testing.T) {
 	if _, err := BrentqExtend(func(float64) float64 { return math.NaN() }, 0, 1, ExtendYes, nil); !errors.Is(err, ErrInput) {
 		t.Errorf("nan: %v", err)
 	}
+	// NaN met while extending to the left and to the right.
+	nanL := func(x float64) float64 {
+		if x < -10 {
+			return math.NaN()
+		}
+		return x + 5000
+	}
+	if _, err := BrentqExtend(nanL, 0, 1, ExtendYes, nil); !errors.Is(err, ErrBracket) {
+		t.Errorf("nan left: %v", err)
+	}
+	// (negative values, so a NaN read as "positive" would fake a sign change)
+	nanLneg := func(x float64) float64 {
+		if x < -10 {
+			return math.NaN()
+		}
+		return -1 - x*x
+	}
+	if _, err := BrentqExtend(nanLneg, 0, 1, ExtendYes, nil); !errors.Is(err, ErrBracket) {
+		t.Errorf("nan left neg: %v", err)
+	}
+	nanR := func(x float64) float64 {
+		if x > 10 {
+			return math.NaN()
+		}
+		return x - 5000
+	}
+	if _, err := BrentqExtend(nanR, 0, 1, ExtendYes, nil); !errors.Is(err, ErrBracket) {
+		t.Errorf("nan right: %v", err)
+	}
 	// A valid bracket is untouched and matches Brentq exactly.
 	g := func(x float64) float64 { return x*x - 2 }
 	a, _ := BrentqExtend(g, 0, 2, ExtendYes, nil)
