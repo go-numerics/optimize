@@ -175,7 +175,7 @@ func NelderMeadNash(f func([]float64) float64, x0 []float64, o *NashOptions) (*R
 	size := 0.0
 	for j := 1; j < n1; j++ {
 		trystep := step
-		for pt[j][j-1] == x0[j-1] {
+		for pt[j][j-1] == x0[j-1] && trystep < nashBig {
 			pt[j][j-1] = x0[j-1] + trystep
 			trystep *= 10
 		}
