@@ -60,6 +60,7 @@ solver are covered by `qp_bench_test.go` (`-benchmem`).
 - `BFGSNash`: as `NelderMeadNash`.
 - `CGNash`: as `NelderMeadNash`.
 - `SANN`: SciPy has no annealing counterpart with this schedule (`dual_annealing` is a different algorithm), and the 1-minute load was 12.8 (> 8) on 2026-11-29, so no timing is claimed. The cost is MaxIter objective evaluations plus n normal draws each; a debt: time the per-iteration overhead against the objective at load below 8.
+- `Uncmin`: R `nlm` has no timing partner here and SciPy's BFGS / trust-constr are different algorithms, so the comparison is time to a stated f-bound; the 1-minute load was 11.6 (> 8) on 2026-11-29, so no timing is claimed. A debt: measure against SciPy BFGS and trust-constr, interleaved, single core, at load below 8.
 - `SANNTemperature`: a scalar formula, one log and one division, evaluated once per TMax block of `SANN`; nothing to time apart from `SANN`.
 - `NelderMeadNash`: the SciPy counterparts exist (`minimize` Nelder-Mead, BFGS, CG) but the machine's 1-minute load was 15 (> 8) when this was written, so no timing is claimed; the methods differ from SciPy's in algorithm (different line search, no Wolfe conditions), so the comparison is time to a stated f-bound. A debt: measure interleaved, single core, at load below 8.
 
