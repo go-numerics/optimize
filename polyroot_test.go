@@ -1,10 +1,12 @@
 package optimize
 
 import (
+	"context"
 	"errors"
 	"math"
 	"math/cmplx"
 	"testing"
+	"time"
 )
 
 // fromRoots expands the monic polynomial with the given roots.
@@ -171,4 +173,119 @@ func TestPolyrootDoubleRoot(t *testing.T) {
 	// handling not to panic on a triple root.
 	r, _ = Polyroot([]complex128{-1, 3, -3, 1})
 	matchRoots(t, r, []complex128{1, 1, 1}, 1e-4)
+}
+
+func TestPolyrootConjugateOrder(t *testing.T) {
+	// (z²+1)(z²+4)(z-3): conjugate pairs at moduli 1 and 2, a real root at 3.
+	c := fromRoots([]complex128{1i, -1i, 2i, -2i, 3})
+	for i := range c {
+		c[i] = complex(real(c[i]), 0)
+	}
+	def, err := PolyrootContext(context.Background(), c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imag(def[0]) > 0 || imag(def[2]) > 0 {
+		t.Errorf("default order should list negative imaginary first: %v", def)
+	}
+	pos, err := PolyrootContext(context.Background(), c, &PolyrootOptions{ConjugateOrder: PositiveImagFirst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pos) != 5 || imag(pos[0]) <= 0 || imag(pos[1]) >= 0 || imag(pos[2]) <= 0 || imag(pos[3]) >= 0 {
+		t.Errorf("positive imaginary part must come first in each pair: %v", pos)
+	}
+	matchRoots(t, pos, []complex128{1i, -1i, 2i, -2i, 3}, 1e-12)
+	if math.Abs(real(pos[4])-3) > 1e-12 {
+		t.Errorf("order by modulus: %v", pos)
+	}
+	// Equal moduli, different arguments: |argument| increasing.
+	r, _ := PolyrootContext(context.Background(), []complex128{-1, 0, 0, 0, 1}, &PolyrootOptions{ConjugateOrder: PositiveImagFirst})
+	if imag(r[1]) <= 0 || imag(r[2]) >= 0 {
+		t.Errorf("z⁴-1: %v", r)
+	}
+}
+
+// cancelAfter is a context whose Err turns Canceled after n calls.
+type cancelAfter struct {
+	context.Context
+	n int
+}
+
+func (c *cancelAfter) Err() error {
+	if c.n--; c.n < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestPolyrootContextCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if r, err := PolyrootContext(ctx, []complex128{6, -5, 1}, nil); r != nil || !errors.Is(err, context.Canceled) {
+		t.Errorf("already cancelled: %v %v", r, err)
+	}
+	// z^200 - 1: cancel at each successive poll, including the one inside a
+	// sweep (every 64 roots), and check ctx's own error comes back.
+	c := make([]complex128, 201)
+	c[0], c[200] = -1, 1
+	for n := 1; n < 12; n++ {
+		r, err := PolyrootContext(&cancelAfter{Context: context.Background(), n: n}, c, nil)
+		if r != nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel after %d polls: %v %v", n, len(r), err)
+		}
+	}
+	// Not cancelled: same roots as Polyroot.
+	a, _ := Polyroot(c)
+	b, err := PolyrootContext(context.Background(), c, nil)
+	if err != nil || len(a) != len(b) || a[17] != b[17] {
+		t.Errorf("PolyrootContext differs from Polyroot: %v", err)
+	}
+	// Deadline.
+	dctx, dcancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer dcancel()
+	if _, err := PolyrootContext(dctx, c, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("deadline: %v", err)
+	}
+}
+
+// countCtx counts the polls of ctx.Err.
+type countCtx struct {
+	context.Context
+	polls int
+}
+
+func (c *countCtx) Err() error { c.polls++; return nil }
+
+// The polling schedule is part of the contract: before the iteration, at the
+// start of every sweep and every 64 roots inside a sweep. Whatever the number
+// of polls c an architecture's rounding gives, a context that fails at the
+// c-th poll must cancel the run, so every kind of poll is exercised: a run
+// with a poll fewer than c never reaches it.
+func TestPolyrootContextPollSchedule(t *testing.T) {
+	for _, deg := range []int{60, 200} { // 60: no in-sweep poll; 200: three per sweep
+		c := make([]complex128, deg+1)
+		c[0], c[deg] = -1, 1
+		cc := &countCtx{Context: context.Background()}
+		if _, err := PolyrootContext(cc, c, nil); err != nil {
+			t.Fatal(err)
+		}
+		if cc.polls < 3 {
+			t.Fatalf("degree %d: %d polls", deg, cc.polls)
+		}
+		r, err := PolyrootContext(&cancelAfter{Context: context.Background(), n: cc.polls - 1}, c, nil)
+		if r != nil || !errors.Is(err, context.Canceled) {
+			t.Errorf("degree %d: a context failing at poll %d did not cancel: %v", deg, cc.polls, err)
+		}
+		if _, err = PolyrootContext(&cancelAfter{Context: context.Background(), n: cc.polls}, c, nil); err != nil {
+			t.Errorf("degree %d: a context failing after the last poll cancelled: %v", deg, err)
+		}
+	}
+	// A linear polynomial never reaches the iteration: only the entry poll
+	// can refuse a cancelled context.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if r, err := PolyrootContext(ctx, []complex128{-4, 2}, nil); r != nil || !errors.Is(err, context.Canceled) {
+		t.Errorf("linear, cancelled: %v %v", r, err)
+	}
 }
