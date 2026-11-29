@@ -40,6 +40,7 @@ have `…Array()` accessors.
 | `MinimizeScalar`, `Fminbound`, `Bracket` | `minimize_scalar` (brent, golden, bounded), `fminbound`, `bracket` | Brent, golden section, FMIN |
 | `Brentq`, `Brenth`, `Ridder`, `Bisect`, `Newton`, `RootScalar` | `brentq`, `brenth`, `ridder`, `bisect`, `newton` (Newton/secant/Halley), `root_scalar` | |
 | `BrentqExtend` | R `uniroot(extendInt=)`: `no`, `yes`, `downX`, `upX` | own doubling schedule: the root agrees, the iterates need not |
+| `Polyroot` | R `polyroot`, `numpy.roots` | Ehrlich-Aberth (not Jenkins-Traub): roots agree within the conditioning bound, not bit for bit |
 | `Root`, `Fsolve` | `root(method='hybr')`, `fsolve` | MINPACK hybrd/hybrj (Powell hybrid) |
 | `LeastSquares(…, TRF, …)` | `least_squares(method='trf')` | trust-region reflective, bounds, robust losses, `x_scale` |
 | `LeastSquares(…, LM, …)`, `Leastsq` | `least_squares(method='lm')`, `leastsq` (with `cov_x`) | MINPACK lmder/lmdif |
