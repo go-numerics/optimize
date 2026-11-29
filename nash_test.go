@@ -331,3 +331,19 @@ func TestNashNaNIsAWall(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+func TestNashNaNVertexIsReplaced(t *testing.T) {
+	// The first vertex (0.55) is NaN. Held as a very large value it is the
+	// worst vertex and is replaced, so the run reaches the minimum at 0.3;
+	// kept as NaN it would never be chosen and the run would stop at x0.
+	f := func(x []float64) float64 {
+		if x[0] > 0.52 {
+			return math.NaN()
+		}
+		return (x[0] - 0.3) * (x[0] - 0.3)
+	}
+	r, err := NelderMeadNash(f, []float64{0.5}, &NashOptions{RelTol: 1e-12, MaxIter: 2000})
+	if err != nil || r.Fun > 1e-8 {
+		t.Errorf("%v %+v", err, r)
+	}
+}

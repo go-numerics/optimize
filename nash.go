@@ -103,12 +103,15 @@ func nashGrad(f func([]float64) float64, grad func(x, g []float64), o *NashOptio
 	}, extra
 }
 
+// finiteF reports whether v is neither NaN nor infinite (v-v is 0 only then).
+func finiteF(v float64) bool { return v-v == 0 }
+
 func nashCheck(f func([]float64) float64, x0 []float64) error {
 	if f == nil || len(x0) == 0 {
 		return ErrInput
 	}
 	for _, v := range x0 {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
+		if !finiteF(v) {
 			return ErrInput
 		}
 	}
@@ -142,14 +145,14 @@ func NelderMeadNash(f func([]float64) float64, x0 []float64, o *NashOptions) (*R
 	eval := func(x []float64) float64 {
 		v := f(x)
 		nfev++
-		if math.IsNaN(v) || math.IsInf(v, 0) {
+		if !finiteF(v) {
 			return nashBig
 		}
 		return v
 	}
 	f0 := f(x0)
 	nfev++
-	if math.IsNaN(f0) || math.IsInf(f0, 0) {
+	if !finiteF(f0) {
 		return nil, ErrInput
 	}
 	convtol := intol * (math.Abs(f0) + intol)
@@ -293,7 +296,7 @@ func BFGSNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64
 	c := make([]float64, n)
 	B := make([]float64, n*n)
 	fv := f(b)
-	if math.IsNaN(fv) || math.IsInf(fv, 0) {
+	if !finiteF(fv) {
 		return nil, ErrInput
 	}
 	funcount, gradcount, iter := 1, 1, 1
@@ -336,7 +339,7 @@ func BFGSNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64
 				if count < n {
 					fv = f(b)
 					funcount++
-					accpoint = !math.IsNaN(fv) && !math.IsInf(fv, 0) && fv <= fmin+gradproj*steplength*nashAccTol
+					accpoint = finiteF(fv) && fv <= fmin+gradproj*steplength*nashAccTol
 					if !accpoint {
 						steplength *= nashStepRedn
 					}
@@ -437,7 +440,7 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 	X := make([]float64, n)
 	c := make([]float64, n)
 	fv := f(b)
-	if math.IsNaN(fv) || math.IsInf(fv, 0) {
+	if !finiteF(fv) {
 		return nil, ErrInput
 	}
 	funcount, gradcount := 1, 0
@@ -502,7 +505,7 @@ func CGNash(f func([]float64) float64, grad func(x, g []float64), x0 []float64, 
 					if count < n {
 						fv = f(b)
 						funcount++
-						accpoint = !math.IsNaN(fv) && !math.IsInf(fv, 0) && fv <= fmin+gradproj*steplength*nashAccTol
+						accpoint = finiteF(fv) && fv <= fmin+gradproj*steplength*nashAccTol
 						if !accpoint {
 							steplength *= nashStepRedn
 						}
