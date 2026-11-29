@@ -3,6 +3,7 @@ package optimize
 import (
 	"math"
 	"math/big"
+	"math/cmplx"
 	"sort"
 	"testing"
 )
@@ -135,6 +136,41 @@ func chebyshevErrors(t *testing.T, n int, opts *PolyrootOptions) (worst, worstUl
 		}
 	}
 	return worst, worstUlp, unmatched
+}
+
+// TestPolyrootReversedEvaluation: z^400 - 1e300 has its roots on a circle of
+// radius 10^0.75 where |z|^400 = 1e300 sits beside the 1e308 limit of the
+// coefficient range and the forward sum is refused (400·log2|z| > 900), so
+// the roots are found through the reversed polynomial at 1/z.
+func TestPolyrootReversedEvaluation(t *testing.T) {
+	const n = 400
+	coef := make([]complex128, n+1)
+	coef[0] = -1e300
+	coef[n] = 1
+	got, err := Polyroot(coef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != n {
+		t.Fatalf("%d roots", n)
+	}
+	want := math.Pow(10, 0.75)
+	seen := make(map[int]bool)
+	for _, g := range got {
+		if d := math.Abs(cmplx.Abs(g)-want) / want; d > 1e-13 {
+			t.Fatalf("root %v: modulus off by %.3g", g, d)
+		}
+		// Argument is a multiple of 2π/n.
+		k := int(math.Round(cmplx.Phase(g) * n / (2 * math.Pi)))
+		if math.Abs(cmplx.Phase(g)-2*math.Pi*float64(k)/n) > 1e-12 {
+			t.Fatalf("root %v: argument is not a multiple of 2π/%d", g, n)
+		}
+		k = (k + n) % n
+		if seen[k] {
+			t.Fatalf("root %v: argument %d found twice", g, k)
+		}
+		seen[k] = true
+	}
 }
 
 func BenchmarkPolyrootChebyshev40(b *testing.B) {
