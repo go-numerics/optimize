@@ -173,6 +173,24 @@ func TestPolyrootReversedEvaluation(t *testing.T) {
 	}
 }
 
+// TestNewtonRatioFarOutside: for z^400 - 1 at z = 1000 the forward Horner sum
+// overflows (|z|^400 = 1e1200); the Newton ratio p/p' ≈ z/n must still come
+// out finite, through the reversed polynomial.
+func TestNewtonRatioFarOutside(t *testing.T) {
+	const n = 400
+	coef := make([]complex128, n+1)
+	coef[0] = -1
+	coef[n] = 1
+	z := complex(1000, 0)
+	ratio, settled := newtonRatio(coef, z)
+	if settled {
+		t.Errorf("settled far from a root")
+	}
+	if want := z / n; cmplx.Abs(ratio-want) > 1e-12*cmplx.Abs(want) {
+		t.Errorf("ratio %v, want %v", ratio, want)
+	}
+}
+
 func BenchmarkPolyrootChebyshev40(b *testing.B) {
 	coef, _ := chebyshevCoef(40)
 	b.ReportAllocs()
