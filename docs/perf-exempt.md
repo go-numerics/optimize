@@ -28,6 +28,14 @@ the fields and these methods copy one into an `ndarray`, once per call.
 - `Int`: pointer constructor for an optional option.
 - `Unbounded`: returns the free interval.
 
+## R-compatible entry points (the reference is R, not scipy.optimize)
+
+The reference of these is R (`uniroot`, `polyroot`, `optim`), which the refbench
+worker does not drive and which is not installed on the machine that wrote them:
+a debt, to be measured against R single core when a host with R is available.
+
+- `BrentqExtend`: R `uniroot(extendInt=)`; the solve itself is `Brentq`, which has a row.
+
 ## Quadratic programming (SciPy has no QP solver)
 
 Measured against OSQP and the `quadprog` package by `tools/qpbench`
