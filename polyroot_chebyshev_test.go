@@ -222,6 +222,16 @@ func TestNewtonRatioValueOverflows(t *testing.T) {
 	}
 }
 
+// TestNewtonRatioForwardIsExactAtAnIntegerRoot: (z-3)(z-7) at z = 3 outside
+// the unit disc is evaluated forward, exactly: p(3) = 0 and the ratio is 0.
+// The reversed polynomial would meet the rounded 1/3 and report a residue.
+func TestNewtonRatioForwardIsExactAtAnIntegerRoot(t *testing.T) {
+	ratio, settled := newtonRatio([]complex128{21, -10, 1}, 3)
+	if ratio != 0 || !settled {
+		t.Errorf("ratio %v settled %v, want 0 true", ratio, settled)
+	}
+}
+
 func BenchmarkPolyrootChebyshev40(b *testing.B) {
 	coef, _ := chebyshevCoef(40)
 	b.ReportAllocs()
