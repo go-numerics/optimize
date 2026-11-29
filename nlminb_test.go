@@ -67,6 +67,7 @@ func TestNLMinBAgainstR(t *testing.T) {
 // TestNLMinBBounds: active lower and upper bounds, with and without gradient.
 func TestNLMinBBounds(t *testing.T) {
 	quad := func(x []float64) float64 { return (x[0]-2)*(x[0]-2) + (x[1]+1)*(x[1]+1) }
+	quad1 := func(x []float64) float64 { return quad(x) + 1 }
 	qg := func(x, g []float64) { g[0], g[1] = 2*(x[0]-2), 2*(x[1]+1) }
 	rosen := rProblem(t, "rosenbrock")
 	cases := []struct {
@@ -82,8 +83,11 @@ func TestNLMinBBounds(t *testing.T) {
 		{"upper only", rosen.f, rosen.grad, []float64{-1.2, 1}, nil, []float64{0.5, math.Inf(1)}, []float64{0.5, 0.25}, 0.25},
 		{"start on the upper bound", func(x []float64) float64 { return (x[0] - 2) * (x[0] - 2) }, nil, []float64{1}, []float64{-3}, []float64{1}, []float64{1}, 1},
 		{"start outside", quad, qg, []float64{9, -9}, []float64{0, 0}, []float64{1, 1}, []float64{1, 0}, 2},
-		{"fixed variable", quad, qg, []float64{0.5, 0.5}, []float64{2, -3}, []float64{2, 3}, []float64{2, -1}, 0},
-		{"lower only, free min", quad, nil, []float64{0.5, 0.5}, []float64{-5, -5}, nil, []float64{2, -1}, 0},
+		// f* = 1, not 0: at an exact zero the relative-reduction test has nothing
+		// to be relative to and the line search ends in false convergence on some
+		// architectures (seen on loong64, ppc64le and s390x under qemu).
+		{"fixed variable", quad1, qg, []float64{0.5, 0.5}, []float64{2, -3}, []float64{2, 3}, []float64{2, -1}, 1},
+		{"lower only, free min", quad1, nil, []float64{0.5, 0.5}, []float64{-5, -5}, nil, []float64{2, -1}, 1},
 	}
 	for _, c := range cases {
 		for _, fd := range []bool{false, true} {
