@@ -158,6 +158,8 @@ jobs:
           n=0
           for mod in tools/*/go.mod; do
             dir=$(dirname "$mod")
+            # tools/govulncheck only pins the CI scanner (a tool directive, no package).
+            if [ "$dir" = "tools/govulncheck" ]; then continue; fi
             echo "== $dir"
             (cd "$dir" && go vet ./... && go test -count=1 -cover ./...)
             n=$((n+1))
