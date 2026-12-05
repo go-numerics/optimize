@@ -60,6 +60,76 @@ func TestNewtonRatioWellConditionedIsPlain(t *testing.T) {
 	}
 }
 
+// Whenever the plain values are trusted the step is exactly the plain one, so
+// the speed of the plain path cannot silently be lost to the compensated one:
+// over many seeded random polynomials the two differ in the last bits for at
+// least some points, and newtonRatio follows the plain one at every trusted
+// point, forward and reversed.
+func TestNewtonRatioTrustedFollowsPlain(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	differ := [2]int{}
+	trusted := [2]int{}
+	for trial := 0; trial < 200; trial++ {
+		coef := make([]complex128, 41)
+		for i := range coef {
+			coef[i] = complex(rng.Float64()-0.5, rng.Float64()-0.5)
+		}
+		z := cmplx.Rect(0.5+rng.Float64(), 6.28*rng.Float64())
+		for dir := 0; dir < 2; dir++ {
+			var want, comp complex128
+			var ok bool
+			c := coef
+			if dir == 1 {
+				// An overflowing forward sum selects the reversed evaluation.
+				c = coef
+				z = cmplx.Rect(1e15*(1+rng.Float64()), 6.28*rng.Float64())
+				tt := 1 / z
+				// Cancel the two leading terms to about 1e-4 so the plain
+				// sum loses digits the compensated one keeps.
+				c = append([]complex128(nil), coef...)
+				c[len(c)-1] = -c[len(c)-2] * tt * complex(1+1e-4*rng.Float64(), 0)
+				if fp, fdp, _, _ := plainHorner(c, z, cmplx.Abs(z)); finiteC(fp) && finiteC(fdp) {
+					continue // the forward sum survived: not the reversed path
+				}
+				q, dq, a, ad := plainHornerRev(c, tt, cmplx.Abs(tt))
+				ok = plainTrusted(q, dq, a, ad, len(c)-1)
+				want = z / (complex(float64(len(c)-1), 0) - tt*dq/q)
+				cq, cdq, _ := compHornerRev(c, tt, cmplx.Abs(tt))
+				comp = z / (complex(float64(len(c)-1), 0) - tt*cdq/cq)
+			} else {
+				p, dp, a, ad := plainHorner(c, z, cmplx.Abs(z))
+				ok = plainTrusted(p, dp, a, ad, len(c)-1)
+				want = p / dp
+				cp, cdp, _ := compHorner(c, z, cmplx.Abs(z))
+				comp = cp / cdp
+			}
+			if !ok {
+				continue
+			}
+			trusted[dir]++
+			got, settled := newtonRatio(c, z)
+			// Equal up to the fusing of multiply-adds, which the compiler may
+			// do differently at the two call sites (1e-15 relative), far below
+			// the 1e-13 by which the compensated step differs here.
+			tolSame, tolDiffer := 0.0, 0.0
+			if dir == 1 {
+				tolSame, tolDiffer = 1e-15, 1e-13
+			}
+			if settled || cmplx.Abs(got-want) > tolSame*cmplx.Abs(want) {
+				t.Fatalf("dir %d trial %d: ratio %v settled %v, want plain %v", dir, trial, got, settled, want)
+			}
+			if cmplx.Abs(comp-want) > tolDiffer*cmplx.Abs(want) {
+				differ[dir]++
+			}
+		}
+	}
+	for dir := range differ {
+		if trusted[dir] == 0 || differ[dir] == 0 {
+			t.Errorf("dir %d: %d trusted points, %d where compensated differs: the test has no power", dir, trusted[dir], differ[dir])
+		}
+	}
+}
+
 // A degree-60 polynomial with random coefficients: every root has a residual
 // within 1e-12 of its condition scale.
 func TestPolyrootRandomWellConditioned(t *testing.T) {
