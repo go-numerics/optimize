@@ -27,18 +27,23 @@ var ErrNoConvergence = errors.New("optimize: no convergence")
 // moduli; this is a different algorithm from R's Jenkins–Traub, so equality
 // is within the stated bound, not bit for bit.
 //
-// The polynomial and its derivative are evaluated by the compensated Horner
-// scheme (Graillat, Langlois & Louvet 2005: error-free transformations, FMA
-// products), accurate as if computed in twice the working precision. A plain
+// The polynomial and its derivative are evaluated by plain Horner while the
+// pass shows them accurate (|p| and |p'| above 16·n·eps times their own
+// condition scales Σ|c_k||z|^k and Σk|c_k||z|^(k-1), accumulated in the same
+// pass), and by the compensated Horner scheme (Graillat, Langlois & Louvet
+// 2005: error-free transformations, FMA products), accurate as if computed in
+// twice the working precision, otherwise: near a root, where the plain
+// evaluation is all noise. Well-conditioned inputs (random coefficients) so
+// run at the plain speed of v0.16.0 with the same allocations (measured
+// under load, see the pull request); the compensated evaluation is only
+// paid for where it changes the answer. A plain
 // Horner evaluation has noise eps·Σ|c_k||z|^k, which for the Chebyshev
 // polynomial T40 near ±1 is as large as the spacing of the roots (two roots
 // collapsed onto one, 75 evaluation-noise units of error); the compensated
 // evaluation returns every root of T20, T30, T40 and T50 distinct and within
 // a few ulp (asserted in TestPolyrootChebyshev against 400-bit roots). For a
 // simple root z the error is bounded by the final rounding plus the
-// compensated noise (n·eps)²·Σ|c_k||z|^k / |p'(z)|. The evaluation costs
-// more than the plain one (ns/op not yet measured on a quiet machine); no
-// allocation is added.
+// compensated noise (n·eps)²·Σ|c_k||z|^k / |p'(z)|. No allocation is added.
 //
 // An all-zero or empty coefficient slice is an ErrInput; non-finite
 // coefficients too. A failure to converge in 500 sweeps (multiple or
@@ -236,15 +241,25 @@ func newtonRatio(c []complex128, z complex128) (ratio complex128, settled bool) 
 	// (an Inf or NaN survives to the end of the recurrence) the reversed
 	// polynomial is evaluated at 1/z, which costs one rounding of 1/z and is
 	// only used there.
-	if p, dp, a := compHorner(c, z, cmplx.Abs(z)); finiteC(p) && finiteC(dp) {
+	az := cmplx.Abs(z)
+	if p, dp, a, ad := plainHorner(c, z, az); finiteC(p) && finiteC(dp) {
+		if plainTrusted(p, dp, a, ad, n) {
+			return p / dp, false
+		}
+		p, dp, a = compHorner(c, z, az)
 		if p == 0 {
 			return 0, true
 		}
 		return p / dp, cmplx.Abs(p) <= noise*a
 	}
 	t := 1 / z
+	at := cmplx.Abs(t)
 	// q(t) = Σ c[k] t^(n-k): Horner over increasing k.
-	q, dq, a := compHornerRev(c, t, cmplx.Abs(t))
+	q, dq, a, ad := plainHornerRev(c, t, at)
+	if plainTrusted(q, dq, a, ad, n) {
+		return z / (complex(float64(n), 0) - t*dq/q), false
+	}
+	q, dq, a = compHornerRev(c, t, at)
 	if q == 0 {
 		return 0, true
 	}
@@ -253,6 +268,52 @@ func newtonRatio(c []complex128, z complex128) (ratio complex128, settled bool) 
 }
 
 func finiteC(z complex128) bool { return !cmplx.IsNaN(z) && !cmplx.IsInf(z) }
+
+// plainTrustFactor is how many times larger than its own rounding-noise bound
+// (n·eps times the condition scale) a plain Horner value must be before the
+// step is taken from it: the relative error of p and p' is then below
+// 1/plainTrustFactor, which leaves the Aberth step's convergence unharmed.
+// Below it the evaluation is repeated by the compensated scheme.
+const plainTrustFactor = 16
+
+// plainTrusted reports whether the plain Horner values p, dp (with condition
+// scales a = Σ|c_k||z|^k and ad = Σk|c_k||z|^(k-1)) are accurate to well
+// under their own size, so the compensated evaluation is not needed. A zero p
+// is never trusted (it is an exact root or a cancellation).
+func plainTrusted(p, dp complex128, a, ad float64, n int) bool {
+	u := plainTrustFactor * float64(n) * epsmch
+	return cmplx.Abs(p) > u*a && cmplx.Abs(dp) > u*ad
+}
+
+// plainHorner is the plain Horner evaluation of p and p' with the two
+// condition scales of plainTrusted, accumulated in the same pass.
+func plainHorner(c []complex128, z complex128, az float64) (p, dp complex128, a, ad float64) {
+	n := len(c) - 1
+	p = c[n]
+	a = cmplx.Abs(c[n])
+	for k := n - 1; k >= 0; k-- {
+		dp = dp*z + p
+		p = p*z + c[k]
+		ad = ad*az + a
+		a = a*az + cmplx.Abs(c[k])
+	}
+	return
+}
+
+// plainHornerRev is plainHorner on the coefficients in decreasing order of
+// power, i.e. Σ c[k] t^(n-k).
+func plainHornerRev(c []complex128, t complex128, at float64) (q, dq complex128, a, ad float64) {
+	n := len(c) - 1
+	q = c[0]
+	a = cmplx.Abs(c[0])
+	for k := 1; k <= n; k++ {
+		dq = dq*t + q
+		q = q*t + c[k]
+		ad = ad*at + a
+		a = a*at + cmplx.Abs(c[k])
+	}
+	return
+}
 
 // twoSum is Knuth's error-free sum: x = fl(a+b), a+b = x+y exactly.
 func twoSum(a, b float64) (x, y float64) {
